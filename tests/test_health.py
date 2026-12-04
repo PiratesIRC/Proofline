@@ -128,6 +128,43 @@ def test_report_success_recovers_only_when_unhealthy(qtbot):
     assert factory.calls == 0
 
 
+def _health_needing(factory: FakeFactory, failures: int, confirm_ms: int = SHORT_RETRY_MS) -> ServerHealth:
+    config = Config(server_failures_before_alert=failures)
+    return ServerHealth(lambda: config, client_factory=factory, retry_ms=60_000, confirm_ms=confirm_ms)
+
+
+def test_alert_waits_for_the_configured_failures_in_a_row(qtbot):
+    factory = FakeFactory()
+    factory.error = LanguageToolError("server down")
+    health = _health_needing(factory, failures=3)
+    alerts = []
+    health.unhealthy.connect(alerts.append)
+    health.report_failure("first")  # 1 of 3; the follow-up probes fail twice more
+    qtbot.waitUntil(lambda: alerts == ["server down"], timeout=WAIT_MS)
+    assert factory.calls == 2  # failure 1 was the grammar check, 2 and 3 were probes
+    assert health.is_healthy is False
+
+
+def test_failures_below_the_count_do_not_alert_and_a_success_resets_them(qtbot):
+    factory = FakeFactory()
+    health = _health_needing(factory, failures=2, confirm_ms=60_000)
+    with qtbot.assertNotEmitted(health.unhealthy, wait=0):
+        health.report_failure("one")
+        health.report_success()
+        health.report_failure("one again")
+    assert health.is_healthy is not False
+    with qtbot.waitSignal(health.unhealthy, timeout=WAIT_MS):
+        health.report_failure("two")
+
+
+def test_probe_after_a_failure_below_the_count_reports_healthy(qtbot):
+    factory = FakeFactory()
+    health = _health_needing(factory, failures=2)
+    with qtbot.waitSignal(health.healthy, timeout=WAIT_MS):
+        health.report_failure("one")  # the confirming probe succeeds
+    assert health.is_healthy is True
+
+
 def test_make_icon_background_is_transparent(qtbot):
     image = make_icon(ACTIVE_COLOR).pixmap(ICON_SIZE, ICON_SIZE).toImage()
     assert image.pixelColor(0, 0).alpha() == 0

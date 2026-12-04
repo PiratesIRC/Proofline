@@ -62,3 +62,35 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#AppExe} /F"; Flags: runhidden; RunOnceId: "StopProofline"
+
+[Code]
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+{ Close every running Proofline.exe, whatever folder it runs from. CloseApplications closes only
+  copies in the install folder; an older copy elsewhere (started by a stale Start with Windows
+  entry) would keep app.lock, so the new exe would exit and the old one would keep running. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#AppExe} /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
+end;
+
+{ A Start with Windows entry that exists is pointed at this install (same form the app writes:
+  the quoted exe path), so the next sign-in starts the new copy even after a silent install,
+  which does not start the app. No entry is created when the user turned the setting off. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Current, Wanted: String;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  Wanted := '"' + ExpandConstant('{app}\{#AppExe}') + '"';
+  if RegQueryStringValue(HKCU, RunKey, '{#AppName}', Current) and (CompareText(Current, Wanted) <> 0) then
+  begin
+    Log('Start with Windows pointed at ' + Current + '; changing it to ' + Wanted);
+    RegWriteStringValue(HKCU, RunKey, '{#AppName}', Wanted);
+  end;
+end;

@@ -88,7 +88,10 @@ exactly what got selected.
 
 ## Starting and stopping
 
-- **"Already running":** another copy is in the tray. Quit it from its menu.
+- **"Already running":** another copy is in the tray. Quit it from its menu. The message names
+  the folder the other copy runs from. If that copy is a `Proofline.exe` in a different folder
+  (an older install, or a portable copy), Proofline asks whether to close it and start this one
+  instead; Start with Windows then starts this copy.
 - **Doesn't start at sign-in:** check **Settings › General › Start when I sign in to Windows**.
   The startup entry points at `Proofline.exe` (packaged build) or
   `.venv\Scripts\pythonw.exe main.py` (source); if you moved the folder, start the app once by

@@ -113,6 +113,20 @@ def test_client_for_passes_rule_settings():
     assert data["level"] == "picky"
 
 
+def test_client_for_uses_the_configured_wait():
+    from proofline.checker import client_for
+
+    assert client_for(Config(server_timeout_s=42))._timeout == 42
+
+
+def test_english_variant_reaches_the_request_and_the_cache_key():
+    from proofline.checker import cache_key, client_for
+
+    config = Config(english_variant="en-GB")
+    assert client_for(config)._form_data("text")["preferredVariants"] == "en-GB"
+    assert cache_key(config, "text") != cache_key(Config(), "text")
+
+
 def counting_failures(failures):
     """A client behaviour that fails `failures` times, then finds MATCH; calls counts every attempt."""
     calls = []

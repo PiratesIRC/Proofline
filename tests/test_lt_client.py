@@ -243,6 +243,15 @@ def test_check_omits_optional_form_fields_by_default():
     assert kwargs["data"] == {"text": TEXT, "language": "en-US"}
 
 
+@pytest.mark.parametrize(("language", "expected"), [("auto", "en-GB"), ("en-US", None)])
+def test_preferred_variants_are_sent_only_with_auto(language, expected):
+    session = MagicMock(spec=requests.Session)
+    session.post.return_value = make_response()
+    LanguageToolClient("http://lt/v2/check", language, session=session, preferred_variants=("en-GB",)).check(TEXT)
+    _, kwargs = session.post.call_args
+    assert kwargs["data"].get("preferredVariants") == expected
+
+
 def test_check_sends_disabled_rules_categories_and_picky_level():
     session = MagicMock(spec=requests.Session)
     session.post.return_value = make_response()

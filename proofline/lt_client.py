@@ -19,6 +19,7 @@ MAX_ERROR_BODY_CHARS = 200
 HTTP_REDIRECT_RANGE = range(300, 400)  # never followed: a redirect could send the typed text elsewhere
 BMP_MAX_CODEPOINT = 0xFFFF
 PICKY_LEVEL = "picky"
+AUTO_LANGUAGE = "auto"
 MIN_HIDDEN_USER_CHARS = 3  # shorter user names are left in error text; replacing "a" would garble it
 
 # LanguageToolError.kind values: what went wrong, for callers that explain it to the user.
@@ -68,9 +69,11 @@ class LanguageToolClient:
         disabled_rules: tuple[str, ...] = (),
         disabled_categories: tuple[str, ...] = (),
         picky: bool = False,
+        preferred_variants: tuple[str, ...] = (),
     ) -> None:
         self._server_url = server_url
         self._language = language
+        self._preferred_variants = preferred_variants
         self._session = session or requests.Session()
         self._timeout = timeout
         self._disabled_rules = disabled_rules
@@ -98,6 +101,10 @@ class LanguageToolClient:
             data["disabledCategories"] = ",".join(self._disabled_categories)
         if self._picky:
             data["level"] = PICKY_LEVEL
+        if self._language == AUTO_LANGUAGE and self._preferred_variants:
+            # Which spelling auto-detected English is checked against; the server accepts this
+            # only with language=auto.
+            data["preferredVariants"] = ",".join(self._preferred_variants)
         return data
 
     def _raise_for_status(self, response: requests.Response, safe_url: str) -> None:

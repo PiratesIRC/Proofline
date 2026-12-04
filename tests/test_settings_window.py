@@ -70,6 +70,9 @@ def test_opening_loads_values_without_saving(window, store):
     ("action", "field", "expected"),
     [
         (lambda w: w.general._autostart.setChecked(True), "start_with_windows", True),
+        (lambda w: w.general._timeout.setValue(30), "server_timeout_s", 30),
+        (lambda w: w.general._variant.setCurrentIndex(w.general._variant.findData("en-GB")), "english_variant", "en-GB"),
+        (lambda w: w.general._failures.setValue(3), "server_failures_before_alert", 3),
         (lambda w: w.general._language.setCurrentIndex(w.general._language.findData("es")), "language", "es"),
         (lambda w: w.checking._delay.setCurrentIndex(w.checking._delay.findData(2000)), "debounce_ms", 2000),
         (lambda w: w.checking._min_words.setValue(3), "min_words", 3),
@@ -91,6 +94,49 @@ def test_opening_loads_values_without_saving(window, store):
 def test_changes_save_immediately(window, store, action, field, expected):
     action(window)
     assert getattr(store.saves[-1], field) == expected
+
+
+def test_english_variant_is_offered_only_with_auto_detect(window):
+    general = window.general
+    general._language.setCurrentIndex(general._language.findData("auto"))
+    assert general._variant.isEnabled()
+    general._language.setCurrentIndex(general._language.findData("fr"))
+    assert not general._variant.isEnabled()
+
+
+def test_reset_rules_turns_rules_and_categories_back_on(window, store, monkeypatch):
+    checking = window.checking
+    checking._rules.add_item("R1")
+    checking._picky.setChecked(True)
+    checking._categories.box("STYLE").click()
+    monkeypatch.setattr(checking, "confirm_reset_rules", lambda: False)
+    checking.reset_rules()
+    assert store.saves[-1].disabled_categories == ("STYLE",)  # refused: nothing saved
+    monkeypatch.setattr(checking, "confirm_reset_rules", lambda: True)
+    checking.reset_rules()
+    saved = store.saves[-1]
+    assert (saved.disabled_rules, saved.disabled_categories, saved.picky) == ((), (), False)
+    assert saved.personal_dictionary == Config().personal_dictionary
+    window.show()
+    window.config_changed()  # what the app calls after every save
+    assert checking._rules.items() == () and not checking._picky.isChecked()  # the page shows it
+    assert not checking._reset_rules.isEnabled()
+
+
+def test_removing_an_ignored_issue_saves(window, store):
+    window.checking._ignores.set_items(("THIS_NNS|are", "R|x"))
+    editor = window.checking._ignores
+    editor._list.item(0).setSelected(True)
+    editor._remove_button.click()
+    assert store.saves[-1].ignored_matches == ("R|x",)
+    assert editor._list.item(0).text() == "“x” (R)"
+
+
+def test_importing_a_word_list_saves_the_dictionary(window, store, tmp_path):
+    source = tmp_path / "words.txt"
+    source.write_text("Dispatcharr\nProofline\n", encoding="utf-8")
+    window.checking._words.import_from(source)
+    assert store.saves[-1].personal_dictionary == ("Dispatcharr", "Proofline")
 
 
 def test_remove_from_list_saves(window, store):

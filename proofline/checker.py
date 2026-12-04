@@ -33,6 +33,7 @@ def cache_key(config: Config, text: str) -> CacheKey:
     return (
         config.server_url,
         config.language,
+        config.english_variant,
         tuple(config.disabled_rules),
         tuple(config.disabled_categories),
         config.picky,
@@ -49,6 +50,8 @@ def client_for(config: Config) -> LanguageToolClient:
         disabled_rules=config.disabled_rules,
         disabled_categories=config.disabled_categories,
         picky=config.picky,
+        timeout=config.server_timeout_s,
+        preferred_variants=(config.english_variant,),
     )
 
 

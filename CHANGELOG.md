@@ -2,6 +2,44 @@
 
 All notable changes to this project.
 
+## 0.5.0 (2026-12-04)
+
+### Added
+- Two new server settings in **Settings › General**. **Wait for the server to answer for** sets
+  how long a check waits for the LanguageTool server before it counts as failed (2 to 120
+  seconds; it was always 10). **Show the server as unreachable after** sets how many checks in a
+  row must fail before the tray icon turns red and the notification appears (1 to 10; it was
+  always 1). A slow or briefly busy server then no longer raises an alert on one missed answer.
+- **Settings › General › English spelling when auto-detecting** chooses American, British,
+  Canadian, Australian, New Zealand or South African spelling while the language is
+  Auto-detect. Before, auto-detected English was always checked as American English, so
+  *colour*, *centre* and *organised* were marked as misspelled.
+- The personal dictionary and the turned-off rules in **Settings › Checking** have **Import...**
+  and **Export...** buttons. They read and write a plain text file with one entry per line;
+  blank lines and lines starting with `#` are skipped, and entries already listed are not
+  added twice.
+- **Settings › Checking › Turned-off rules and categories** has a **Reset to defaults** button.
+  After you confirm, it turns every rule and category back on and turns picky mode off; the
+  personal dictionary and ignored issues are kept.
+- When a text box holds more than Proofline reads (20,000 characters), the issues list now
+  says so in its heading, for example *3 issues in the first 20,000 characters*. Text after
+  that point was never checked; before, nothing said so.
+
+### Changed
+- **Ignore** (it was **Ignore for now** in the issues list) now keeps the issue hidden after
+  Proofline restarts: the same rule on the same words stays hidden in every text box. The issues
+  list shows *Ignored "..."* with **Undo**, and **Settings › Checking › Ignored issues** lists
+  every ignored issue, with Remove, Import... and Export.... Flagged text longer than 100
+  characters is still ignored only until Proofline restarts, so long passages of your text are
+  never saved.
+
+### Fixed
+- After an update, an older copy of Proofline in another folder could keep running and the new
+  one would only say it was already running. The installer now closes every running copy of
+  Proofline, from any folder, and points **Start with Windows** at the new install. Starting a
+  new copy while one from another folder runs now names both folders and offers to close the
+  other copy.
+
 ## 0.4.9 (2026-11-26)
 
 ### Added

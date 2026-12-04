@@ -15,6 +15,7 @@ from proofline.workers import run_in_background
 log = logging.getLogger(__name__)
 
 RETRY_MS = 60_000
+CONFIRM_MS = 5_000  # after a failure below Config.server_failures_before_alert, probe again this soon
 PROBE_TEXT = "This is a test."
 NOTICE_MIN_GAP_S = 30 * 60
 
@@ -24,8 +25,10 @@ ClientFactory = Callable[[Config], object]
 class ServerHealth(QObject):
     """healthy() or unhealthy(str) follows each probe or reported grammar check.
 
-    While unhealthy, a probe is retried every retry_ms until the server answers.
-    Results of superseded probes are dropped.
+    unhealthy is emitted only once Config.server_failures_before_alert checks have failed in a
+    row; until then each failure is followed by a probe after confirm_ms. While unhealthy, a
+    probe is retried every retry_ms until the server answers. Results of superseded probes are
+    dropped.
     """
 
     healthy = pyqtSignal()
@@ -36,15 +39,18 @@ class ServerHealth(QObject):
         config_provider: Callable[[], Config],
         client_factory: ClientFactory = client_for,
         retry_ms: int = RETRY_MS,
+        confirm_ms: int = CONFIRM_MS,
     ) -> None:
         super().__init__()
         self._config_provider = config_provider
         self._client_factory = client_factory
         self._generation = 0
         self._is_healthy: bool | None = None
+        self._failures = 0  # failed checks and probes in a row
+        self._retry_ms = retry_ms
+        self._confirm_ms = confirm_ms
         self._retry_timer = QTimer(self)
         self._retry_timer.setSingleShot(True)
-        self._retry_timer.setInterval(retry_ms)
         self._retry_timer.timeout.connect(self.check_now)
 
     @property
@@ -73,8 +79,7 @@ class ServerHealth(QObject):
 
     def report_failure(self, message: str) -> None:
         """Called after a normal grammar check fails."""
-        self._mark_unhealthy(message)
-        self._schedule_retry()
+        self._failed(message)
 
     def _on_probe_done(self, generation: int) -> None:
         if generation != self._generation:
@@ -87,20 +92,27 @@ class ServerHealth(QObject):
         if generation != self._generation:
             return
         log.warning("LanguageTool server at %s is unreachable: %s", redact_url(config.server_url), exc)
-        self._mark_unhealthy(str(exc))
-        self._schedule_retry()
+        self._failed(str(exc))
+
+    def _failed(self, message: str) -> None:
+        self._failures += 1
+        needed = self._config_provider().server_failures_before_alert
+        if self._is_healthy is False or self._failures >= needed:
+            self._is_healthy = False
+            self.unhealthy.emit(message)
+            self._schedule_retry(self._retry_ms)
+            return
+        log.info("Server check failed (%d of %d in a row before the alert)", self._failures, needed)
+        self._schedule_retry(self._confirm_ms)
 
     def _mark_healthy(self) -> None:
         self._is_healthy = True
+        self._failures = 0
         self._retry_timer.stop()
 
-    def _mark_unhealthy(self, message: str) -> None:
-        self._is_healthy = False
-        self.unhealthy.emit(message)
-
-    def _schedule_retry(self) -> None:
+    def _schedule_retry(self, interval_ms: int) -> None:
         if not self._retry_timer.isActive():
-            self._retry_timer.start()
+            self._retry_timer.start(interval_ms)
 
 
 class OutageNotices:

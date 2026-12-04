@@ -45,7 +45,7 @@ choose and shows a small badge beside the field. Click the badge, click a sugges
   and shows a red issue count when something needs attention. Click a suggestion to fix the text;
   your clipboard is restored afterwards.
 - **Readable suggestions.** Each issue shows the flagged words inside their sentence, with
-  Ignore for now, Add to dictionary, Turn off this rule, and Undo for anything permanent.
+  Ignore, Add to dictionary, Turn off this rule, and Undo for anything permanent.
 - **Underlines and a card.** Flagged words get a wavy red line in apps that tell other programs
   where each word is on screen (tested in Edge and Notepad). With the caret inside a flagged
   word, a card opens under it with the suggestions.
@@ -195,7 +195,9 @@ Click the badge to open the issues popup:
 - **Fix all N issues** at the top of the list (shown when two or more issues have a suggestion)
   applies the first suggestion of every LanguageTool issue in one step. AI findings are left for
   **Accept all AI suggestions**.
-- **Ignore for now** hides that issue for this session; **Add to dictionary** (spelling only)
+- **Ignore** hides that issue (the same rule on the same words) from now on, also after a
+  restart; **Settings › Checking › Ignored issues** lists them so you can bring one back.
+  **Add to dictionary** (spelling only)
   stops a word being flagged; **Turn off this rule** disables a LanguageTool rule.
 - **More options** › **Turn off in <app>** / **Turn off in this window** stop checking there.
 - Adding a word or turning something off shows a notice with **Undo**.
@@ -324,7 +326,7 @@ no underlined word, set a shortcut for **AI Rephrase the sentence at the caret**
 **Find more issues.** Open the issues popup from the badge, click **AI ▾**, then **Find more
 issues**. The AI reads the whole text box and returns problems LanguageTool missed. They get a
 purple line (LanguageTool's are red) and a popup row titled "AI suggestion", with the same fix
-buttons and **Ignore for now**.
+buttons and **Ignore**.
 
 - The whole text of the box is sent, at most 8,000 characters. On Claude a full box costs about
   $0.0013 on Haiku and about $0.05 on Opus; on other cloud providers the cost depends on their
@@ -338,7 +340,7 @@ buttons and **Ignore for now**.
 for clarity**, or **Change tone** and one of **More formal**, **More casual**, **Shorter** or
 **Friendlier**. The AI rewrites the whole text box, and Proofline lists each changed phrase as its
 own row titled with the job ("Clearer wording", "More formal" and so on): click the new wording to
-apply that change, or **Ignore for now** to skip it. **Accept all AI suggestions** at the top of
+apply that change, or **Ignore** to skip it. **Accept all AI suggestions** at the top of
 the list applies every AI change at once. Your text is never replaced as one block.
 
 - The whole text of the box is sent, at most 8,000 characters. The AI sends the whole text back,
@@ -363,7 +365,7 @@ Settings save as soon as you change them, except the server address (**Save**) a
 
 | Section | What's there |
 |---|---|
-| General | Server address (Test / Save), language, start with Windows |
+| General | Server address (Test / Save), how long to wait for the server, failed checks before the unreachable alert, language, start with Windows |
 | Checking | Typing pause, minimum words, skip quoted email text (in a reply or forward, check only what you write), Picky mode, hidden characters, personal dictionary, turned-off rules (by name) and categories (checkboxes) |
 | Apps & fields | Add a text field, apps (pick a running app) and window titles to skip, apps to always check, custom fields |
 | Appearance | Theme (follow Windows / light / dark), accent and tray colour, badge visibility, underlines |

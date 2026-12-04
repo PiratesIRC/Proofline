@@ -102,10 +102,25 @@ LANGUAGES = {
     "it": "Italian",
     "nl": "Dutch",
 }
+# The spelling auto-detected English is checked against (LanguageTool preferredVariants).
+# en-US is what the server picks when none is sent (measured 2026-12-04, LanguageTool 6.8).
+ENGLISH_VARIANTS = {
+    "en-US": "American",
+    "en-GB": "British",
+    "en-CA": "Canadian",
+    "en-AU": "Australian",
+    "en-NZ": "New Zealand",
+    "en-ZA": "South African",
+}
+DEFAULT_ENGLISH_VARIANT = "en-US"
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 DEFAULT_TRAY_COLOR = "#2e7d32"
 DEFAULT_MIN_WORDS = 2
 MIN_WORDS_RANGE = (1, 10)
+DEFAULT_SERVER_TIMEOUT_S = 10  # seconds to wait for the LanguageTool server to answer one check
+SERVER_TIMEOUT_RANGE = (2, 120)
+DEFAULT_FAILURES_BEFORE_ALERT = 1  # failed checks in a row before the tray shows the server as down
+FAILURES_BEFORE_ALERT_RANGE = (1, 10)
 DEFAULT_HOTKEY_TOGGLE = "ctrl+alt+p"
 DEFAULT_HOTKEY_CHECK_NOW = "ctrl+alt+l"
 DEFAULT_HOTKEY_FIX_FIRST = "ctrl+alt+j"
@@ -128,7 +143,9 @@ LIST_FIELDS = (
     "custom_fields",
     "ai_models",
     "badge_positions",
+    "ignored_matches",
 )
+IGNORE_SEPARATOR = "|"  # ignored_matches entries look like "MORFOLOGIK_RULE_EN_US|teh"
 FIELD_SIGNATURE_SEPARATOR = "|"
 FIELD_SIGNATURE_PARTS = 3
 ANY_CLASS = "*"
@@ -230,6 +247,7 @@ class ConfigError(ValueError):
 class Config:
     server_url: str = DEFAULT_SERVER_URL
     language: str = "auto"
+    english_variant: str = DEFAULT_ENGLISH_VARIANT  # used only while language is "auto"
     debounce_ms: int = 1000
     enabled: bool = True
     disabled_apps: tuple[str, ...] = DEFAULT_DISABLED_APPS
@@ -241,6 +259,7 @@ class Config:
     personal_dictionary: tuple[str, ...] = ()
     disabled_rules: tuple[str, ...] = ()
     disabled_categories: tuple[str, ...] = ()
+    ignored_matches: tuple[str, ...] = ()  # "RULE_ID|flagged text" hidden by Ignore (dictionary.ignore_entry)
     picky: bool = False
     flag_hidden_characters: bool = True  # invisible characters and unusual spaces (hidden_chars)
     skip_quoted_replies: bool = True  # earlier messages quoted in an email reply or forward (quoted_text)
@@ -260,6 +279,8 @@ class Config:
     theme: str = "auto"
     tray_color: str = DEFAULT_TRAY_COLOR
     min_words: int = DEFAULT_MIN_WORDS
+    server_timeout_s: int = DEFAULT_SERVER_TIMEOUT_S
+    server_failures_before_alert: int = DEFAULT_FAILURES_BEFORE_ALERT
     shown_hints: tuple[str, ...] = ()
     always_check_apps: tuple[str, ...] = ()
     custom_fields: tuple[str, ...] = ()  # field_signature() strings
@@ -381,6 +402,8 @@ def validate(config: Config) -> Config:
     """Return a normalized copy of config, or raise ConfigError."""
     if not isinstance(config.language, str) or not config.language.strip():
         raise ConfigError("Language must be a code such as 'auto' or 'en-US'.")
+    if config.english_variant not in ENGLISH_VARIANTS:
+        raise ConfigError(f"English spelling must be one of: {', '.join(ENGLISH_VARIANTS)}.")
     is_int = isinstance(config.debounce_ms, int) and not isinstance(config.debounce_ms, bool)
     if not is_int or not MIN_DEBOUNCE_MS <= config.debounce_ms <= MAX_DEBOUNCE_MS:
         raise ConfigError(
@@ -392,6 +415,10 @@ def validate(config: Config) -> Config:
     for name in ("server_url", *HOTKEY_FIELDS):
         if not isinstance(getattr(config, name), str):
             raise ConfigError(f"'{name}' must be text.")
+    for entry in _string_tuple(config.ignored_matches, "ignored_matches"):
+        rule_id, separator, text = entry.partition(IGNORE_SEPARATOR)
+        if not rule_id.strip() or not separator or not text:
+            raise ConfigError(f"Ignored issue {entry!r} must look like RULE_ID|flagged text.")
     for signature in _string_tuple(config.custom_fields, "custom_fields"):
         parts = signature.split(FIELD_SIGNATURE_SEPARATOR)
         if len(parts) != FIELD_SIGNATURE_PARTS or not parts[0].strip() or not parts[1].strip():
@@ -399,6 +426,7 @@ def validate(config: Config) -> Config:
     low, high = MIN_WORDS_RANGE
     if type(config.min_words) is not int or not low <= config.min_words <= high:
         raise ConfigError(f"Minimum words must be between {low} and {high}.")
+    _validate_server_limits(config)
     if type(config.defaults_version) is not int or config.defaults_version < LEGACY_DEFAULTS_VERSION:
         raise ConfigError("'defaults_version' must be a whole number from 1.")
     _validate_paused_until(config.paused_until)
@@ -517,6 +545,18 @@ def _kept_ai_models(entries: object) -> list:
     if len(kept) != len(entries):
         log.warning("Dropped %d AI model entries that were invalid or repeated", len(entries) - len(kept))
     return kept
+
+
+def _validate_server_limits(config: Config) -> None:
+    """The wait for each server answer and the failed checks in a row before the alert."""
+    checks = (
+        (config.server_timeout_s, SERVER_TIMEOUT_RANGE, "Server wait time must be between {} and {} seconds."),
+        (config.server_failures_before_alert, FAILURES_BEFORE_ALERT_RANGE,
+         "Failed checks before the alert must be between {} and {}."),
+    )
+    for value, (low, high), message in checks:
+        if type(value) is not int or not low <= value <= high:
+            raise ConfigError(message.format(low, high))
 
 
 def _validate_paused_until(value: object) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+from pathlib import Path
 
 from PyQt6.QtCore import QLockFile
 from PyQt6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon
@@ -14,6 +15,13 @@ from proofline.app_identity import DISPLAY_NAME, register_app_id, set_process_ap
 from proofline.config import APP_DATA_DIR, IS_PORTABLE, import_settings_into_portable
 from proofline.legacy import migrate_app_data, remove_legacy_registry
 from proofline.logging_setup import current_log_path, setup_logging
+from proofline.other_copy import (
+    already_running_text,
+    is_other_install,
+    lock_holder,
+    replace_question,
+    stop_process,
+)
 from proofline.restart import RESTART_LOCK_TIMEOUT_MS, is_restart
 from proofline.tray import ACTIVE_COLOR
 
@@ -66,11 +74,8 @@ def _run() -> int:
     # Held for the life of the process; Qt clears locks left by crashed processes.
     instance_lock = QLockFile(str(LOCK_FILE))
     # After "Restart Proofline" the old copy is still quitting: wait for it to release the lock.
-    if not instance_lock.tryLock(RESTART_LOCK_TIMEOUT_MS if is_restart(sys.argv) else LOCK_TIMEOUT_MS):
-        log.info("Another instance is already running; exiting")
-        QMessageBox.information(
-            None, APP_NAME, f"{APP_NAME} is already running. Look for the P icon in the tray."
-        )
+    wait_ms = RESTART_LOCK_TIMEOUT_MS if is_restart(sys.argv) else LOCK_TIMEOUT_MS
+    if not instance_lock.tryLock(wait_ms) and not _replace_other_copy(instance_lock, log):
         return 0
 
     if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -80,6 +85,30 @@ def _run() -> int:
     app = LanguageToolApp(qt_app)
     app.start()
     return qt_app.exec()
+
+
+def _replace_other_copy(instance_lock: QLockFile, log: logging.Logger) -> bool:
+    """Another copy holds the lock. If it is a Proofline.exe in another folder (an old install
+    started by a stale Start with Windows entry), offer to close it. True once this copy holds
+    the lock; False means exit."""
+    own_exe = Path(sys.executable)
+    holder = lock_holder(instance_lock)
+    log.info("Another instance is already running (pid %s, %s)",
+             holder.pid if holder else "unknown", holder.exe if holder else "program unknown")
+    if holder is None or not is_other_install(holder, own_exe):
+        QMessageBox.information(None, APP_NAME, already_running_text(APP_NAME, holder))
+        return False
+    answer = QMessageBox.question(None, APP_NAME, replace_question(APP_NAME, holder, own_exe))
+    if answer != QMessageBox.StandardButton.Yes:
+        log.info("Kept the other copy running; exiting")
+        return False
+    if stop_process(holder.pid) and instance_lock.tryLock(RESTART_LOCK_TIMEOUT_MS):
+        log.info("Closed the copy in %s and started this one", holder.exe.parent if holder.exe else "?")
+        return True
+    log.warning("Could not close the other copy (pid %d)", holder.pid)
+    QMessageBox.warning(None, APP_NAME, f"{APP_NAME} could not close the other copy. "
+                        "Quit it from its tray icon, then start this copy again.")
+    return False
 
 
 if __name__ == "__main__":

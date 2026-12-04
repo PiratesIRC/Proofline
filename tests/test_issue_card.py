@@ -85,10 +85,15 @@ class Harness:
         self.rephrase: list[RephraseTarget] = []
         self.controller.rephrase_requested.connect(self.rephrase.append)
         self.controller.replace_requested.connect(self.requests.append)
+        self.controller.ignore_saved.connect(self._save_ignore)  # what the app does
         self.snap = snapshot()
         self.controller.on_field_changed(self.snap)
         self.controller.on_checked(self.snap, (TEST, ARE))
         self.controller.on_underlines(measured(self.snap))
+
+    def _save_ignore(self, entry):
+        self.config = replace(self.config, ignored_matches=(*self.config.ignored_matches, entry))
+        self.controller.on_config_changed()
 
     def move_caret(self, x):
         self.snap = snapshot(caret_rect=caret_at(x))

@@ -12,6 +12,7 @@ from proofline.logging_setup import text_logging_enabled
 
 PREVIEW_CHARS = 40
 MAX_CLASS_CHARS = 40
+MAX_TEXT_CHARS = 20_000  # the most text read from one field; the rest is not checked
 ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff"))
 
 

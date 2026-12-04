@@ -31,7 +31,12 @@ from proofline.combined_fix import (
     non_overlapping,
 )
 from proofline.config import Config
-from proofline.dictionary import filter_matches, ignore_key
+from proofline.dictionary import (
+    filter_matches,
+    ignore_entry,
+    ignore_key,
+    saved_ignore_keys,
+)
 from proofline.issue_card import IssueCard
 from proofline.lt_client import Match
 from proofline.overlay_widgets import (
@@ -81,6 +86,7 @@ class OverlayController(QObject):
     disable_window_requested = pyqtSignal(str)  # window title
     settings_requested = pyqtSignal()
     add_word_requested = pyqtSignal(str)  # word for the personal dictionary
+    ignore_saved = pyqtSignal(str)  # a Config.ignored_matches entry to add
     disable_rule_requested = pyqtSignal(str, str)  # LanguageTool rule id, its name
     undo_requested = pyqtSignal(str, str)  # config field, value to remove again
     underline_target_changed = pyqtSignal(object)  # UnderlineTarget | None, for the monitor
@@ -286,10 +292,11 @@ class OverlayController(QObject):
 
     def _apply_filters(self) -> None:
         config = self._config_provider()
-        kept = filter_matches(self._server_matches, config.personal_dictionary, self._ignored)
+        ignored = self._ignored | saved_ignore_keys(config.ignored_matches)
+        kept = filter_matches(self._server_matches, config.personal_dictionary, ignored)
         disabled = set(config.disabled_rules)
         languagetool = tuple(m for m in kept if m.rule_id not in disabled)
-        ai = filter_matches(self._current_ai_matches(), (), self._ignored)  # disabled rules never hide AI
+        ai = filter_matches(self._current_ai_matches(), (), ignored)  # disabled rules never hide AI
         self._matches = merge_with_ai(languagetool, ai, config.personal_dictionary)
         self._set_state(BadgeState.ISSUES if self._matches else BadgeState.CLEAN)
         self.refresh()
@@ -297,8 +304,16 @@ class OverlayController(QObject):
             self._show_popup()
 
     def _on_ignore(self, match: Match) -> None:
-        self._ignored.add(ignore_key(match))
-        self._apply_filters()
+        """Saved entries hide the issue after a restart too, and Undo can bring it back; flagged
+        text too long to save is hidden for this session only."""
+        entry = ignore_entry(match)
+        if entry is None:
+            self._ignored.add(ignore_key(match))
+            self._apply_filters()
+            return
+        self.ignore_saved.emit(entry)  # the app saves it; on_config_changed then re-filters
+        if self._popup.isVisible():
+            self._popup.show_notice(f"Ignored “{match.error_text}”.", "ignored_matches", entry)
 
     def on_check_failed(self, message: str) -> None:
         if self._snapshot is not None:

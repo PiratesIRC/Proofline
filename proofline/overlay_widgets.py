@@ -40,6 +40,7 @@ from proofline.dictionary import is_spelling_match
 from proofline.hidden_chars import codepoint_label, is_hidden_match
 from proofline.lt_client import Match
 from proofline.non_activating import make_non_activating
+from proofline.text_snapshot import MAX_TEXT_CHARS
 from proofline.ui_kit import Tokens, apply_style, current_tokens, link_button
 
 log = logging.getLogger(__name__)
@@ -55,7 +56,7 @@ MORE_CLOSED = "More options ▾"
 MORE_OPEN = "More options ▴"
 RESET_POSITION_TEXT = "Reset badge position"
 CLOSE_GLYPH = "✕"
-IGNORE_TEXT = "Ignore for now"
+IGNORE_TEXT = "Ignore"
 ADD_WORD_TEXT = "Add to dictionary"
 DISABLE_RULE_TEXT = "Turn off this rule"
 UNDO_TEXT = "Undo"
@@ -92,6 +93,19 @@ def issue_count_text(count: int) -> str:
     if count == 0:
         return "No issues"
     return f"{count} issue" + ("" if count == 1 else "s")
+
+
+def is_cut_short(text: str) -> bool:
+    """True when the field held at least MAX_TEXT_CHARS, so its end was not read or checked.
+    Counted in UTF-16 units as well, the unit Windows may count the limit in."""
+    return max(len(text), len(text.encode("utf-16-le")) // 2) >= MAX_TEXT_CHARS
+
+
+def header_text(count: int, text: str) -> str:
+    """The popup header: the issue count, and how much was checked when the text was cut short."""
+    if is_cut_short(text):
+        return f"{issue_count_text(count)} in the first {MAX_TEXT_CHARS:,} characters"
+    return issue_count_text(count)
 
 
 def fix_all_text(count: int) -> str:
@@ -360,7 +374,7 @@ class IssuesPopup(QWidget):
         self._notice_timer.stop()
         restyled = self._apply_style()  # the theme or accent may have changed since the last time
         self._disable_app_button.setText(f"Turn off in {app_name}")
-        self._header.setText(issue_count_text(len(matches)))
+        self._header.setText(header_text(len(matches), text))
         self._header.show()
         self._scroll.show()
         self._footer.show()

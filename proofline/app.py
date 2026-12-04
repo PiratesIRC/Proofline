@@ -85,7 +85,9 @@ class LanguageToolApp(QObject):
         self._welcome: WelcomeWindow | None = None
         self._notification_url = ""  # opened if the latest notification is clicked
         self._outage_notices = OutageNotices()
-        self._server_down = False  # set by an unhealthy report; the recovery then rechecks the field
+        # Set by any failed check, also one below server_failures_before_alert; the recovery then
+        # rechecks the field, since the text typed meanwhile was never checked.
+        self._server_down = False
         log.info("Loaded config: %r", self._config)
         set_debug_mode(self._config.debug_mode)
 
@@ -102,7 +104,7 @@ class LanguageToolApp(QObject):
         self._health.healthy.connect(self._on_server_healthy)
         self._health.unhealthy.connect(self._on_server_unhealthy)
         self._checker.checked.connect(lambda *_: self._health.report_success())
-        self._checker.failed.connect(self._health.report_failure)
+        self._checker.failed.connect(self._on_grammar_check_failed)
 
         self._monitor = monitor or TextMonitor(self._config)
         self._monitor.text_ready.connect(self._checker.check)
@@ -129,6 +131,7 @@ class LanguageToolApp(QObject):
         self._overlay.disable_window_requested.connect(self._disable_window)
         self._overlay.settings_requested.connect(self._settings.show_settings)
         self._overlay.add_word_requested.connect(self._add_word)
+        self._overlay.ignore_saved.connect(self._ignore_issue)
         self._overlay.disable_rule_requested.connect(self._disable_rule)
         self._overlay.undo_requested.connect(self._undo)
         self._overlay.badge_positions_changed.connect(self._on_badge_positions)
@@ -254,6 +257,10 @@ class LanguageToolApp(QObject):
         self._outage_notices.recovered()
         self._quick.on_server_status(True, connected_message(self._config.server_url))
 
+    def _on_grammar_check_failed(self, message: str) -> None:
+        self._server_down = True
+        self._health.report_failure(message)
+
     def _on_server_unhealthy(self, message: str) -> None:
         self._server_down = True
         self._tray.set_error(message)
@@ -277,6 +284,11 @@ class LanguageToolApp(QObject):
         self._save_quietly(
             replace(self._config, personal_dictionary=(*self._config.personal_dictionary, word))
         )
+
+    def _ignore_issue(self, entry: str) -> None:
+        log.info("Ignoring an issue of rule %s", entry.partition("|")[0])  # never the flagged text
+        if entry not in self._config.ignored_matches:
+            self._save_quietly(replace(self._config, ignored_matches=(*self._config.ignored_matches, entry)))
 
     def _disable_rule(self, rule_id: str, label: str = "") -> None:
         log.info("Turning off rule %s", rule_id)

@@ -23,11 +23,15 @@ from proofline.field_filters import FieldTraits
 from proofline.field_filters import skip_reason as field_skip_reason
 from proofline.field_filters import text_skip_reason as field_text_skip_reason
 from proofline.setup_hints import hint_for
-from proofline.text_snapshot import FieldSnapshot, FocusResult, ScreenRect
+from proofline.text_snapshot import (
+    MAX_TEXT_CHARS,
+    FieldSnapshot,
+    FocusResult,
+    ScreenRect,
+)
 
 log = logging.getLogger(__name__)
 
-MAX_TEXT_CHARS = 20_000
 MAX_NAME_CHARS = 40
 # Search boxes with suggestion lists are ComboBoxes; they count only when they expose
 # editable text (TextPattern), which plain dropdowns such as <select> do not.

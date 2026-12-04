@@ -105,9 +105,42 @@ class Harness:
         qtbot.addWidget(self.badge)
         qtbot.addWidget(self.popup)
         self.controller = OverlayController(lambda: self.config, self.badge, self.popup)
+        self.controller.ignore_saved.connect(self._save_ignore)  # what the app does
         self.snap = snapshot(text="Thsi are fine.")
         self.controller.on_field_changed(self.snap)
         self.controller.on_checked(self.snap, (SPELLING, GRAMMAR))
+
+    def _save_ignore(self, entry: str) -> None:
+        self.config = replace(self.config, ignored_matches=(*self.config.ignored_matches, entry))
+        self.controller.on_config_changed()
+
+
+def test_ignore_saves_the_rule_and_text(qtbot):
+    h = Harness(qtbot)
+    with qtbot.waitSignal(h.controller.ignore_saved) as saved:
+        h.popup.ignore_requested.emit(GRAMMAR)
+    assert saved.args == [f"{GRAMMAR.rule_id}|{GRAMMAR.error_text}"]
+    assert h.config.ignored_matches == (saved.args[0],)
+
+
+def test_saved_ignores_hide_issues_in_a_new_session(qtbot):
+    h = Harness(qtbot)
+    h.config = replace(h.config, ignored_matches=(f"{GRAMMAR.rule_id}|{GRAMMAR.error_text}",))
+    h.controller.on_config_changed()
+    assert h.badge._count == 1
+    h.config = replace(h.config, ignored_matches=())  # Undo or removal in Settings
+    h.controller.on_config_changed()
+    assert h.badge._count == 2
+
+
+def test_long_flagged_text_is_ignored_for_this_session_only(qtbot):
+    h = Harness(qtbot)
+    long_match = replace(GRAMMAR, error_text="x" * 101)
+    h.controller.on_checked(h.snap, (SPELLING, long_match))
+    with qtbot.assertNotEmitted(h.controller.ignore_saved, wait=0):
+        h.popup.ignore_requested.emit(long_match)
+    assert h.badge._count == 1
+    assert h.config.ignored_matches == ()
 
 
 def test_dictionary_words_hide_spelling_issues_immediately(qtbot):
@@ -142,7 +175,7 @@ def test_add_to_dictionary_only_offered_for_spelling(qtbot):
     h.badge.clicked.emit()
     labels = [b.text() for b in h.popup.findChildren(type(h.popup._disable_app_button))]
     assert labels.count("Add to dictionary") == 1
-    assert labels.count("Ignore for now") == 2
+    assert labels.count("Ignore") == 2
     assert labels.count("Turn off this rule") == 2
 
 

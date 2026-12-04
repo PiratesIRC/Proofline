@@ -188,6 +188,45 @@ def test_min_words_validated(bad):
         save_config(replace(Config(), min_words=bad))
 
 
+@pytest.mark.parametrize("bad", [("no separator",), ("|text",), ("RULE|",)])
+def test_ignored_matches_validated(bad):
+    with pytest.raises(ConfigError):
+        save_config(replace(Config(), ignored_matches=bad))
+
+
+def test_ignored_matches_round_trip(tmp_path):
+    path = tmp_path / "config.json"
+    save_config(Config(ignored_matches=("THIS_NNS|are", "R|a|b")), path)
+    assert load_config(path).ignored_matches == ("THIS_NNS|are", "R|a|b")
+
+
+@pytest.mark.parametrize("bad", ["en", "en-gb", "", None])
+def test_english_variant_validated(bad):
+    with pytest.raises(ConfigError):
+        save_config(replace(Config(), english_variant=bad))
+
+
+@pytest.mark.parametrize(
+    ("field", "bad"),
+    [
+        ("server_timeout_s", 1), ("server_timeout_s", 121), ("server_timeout_s", "10"), ("server_timeout_s", True),
+        ("server_failures_before_alert", 0), ("server_failures_before_alert", 11),
+        ("server_failures_before_alert", 2.0),
+    ],
+)
+def test_server_limits_validated(field, bad):
+    with pytest.raises(ConfigError):
+        save_config(replace(Config(), **{field: bad}))
+
+
+def test_server_limits_default_and_round_trip(tmp_path):
+    assert (Config().server_timeout_s, Config().server_failures_before_alert) == (10, 1)
+    path = tmp_path / "config.json"
+    save_config(Config(server_timeout_s=45, server_failures_before_alert=4), path)
+    loaded = load_config(path)
+    assert (loaded.server_timeout_s, loaded.server_failures_before_alert) == (45, 4)
+
+
 def test_paused_until_round_trips(tmp_path):
     path = tmp_path / "config.json"
     saved = save_config(Config(enabled=False, paused_until="2026-10-23T14:00:00"), path)

@@ -31,9 +31,12 @@ from proofline.config import (
     DEFAULT_DISABLED_APPS,
     DEFAULT_DISABLED_WINDOWS,
     DEFAULT_SERVER_URL,
+    ENGLISH_VARIANTS,
+    FAILURES_BEFORE_ALERT_RANGE,
     IS_PORTABLE,
     LANGUAGES,
     MIN_WORDS_RANGE,
+    SERVER_TIMEOUT_RANGE,
     Config,
     ConfigError,
     is_insecure_remote,
@@ -41,6 +44,7 @@ from proofline.config import (
     rule_label,
 )
 from proofline.diagnostics import build_report, clear_logs
+from proofline.dictionary import ignore_entry_label
 from proofline.hotkeys import HotkeyError, display_hotkey, parse_hotkey
 from proofline.list_editor import StringListEditor
 from proofline.server_test import ServerStatus, StatusLevel, run_server_test
@@ -70,6 +74,14 @@ URL_WIDTH = 260
 COMBO_WIDTH = 190
 SWATCH_PX = 14
 DELAY_CHOICES_MS = (500, 1000, 1500, 2000, 3000, 5000)
+DICTIONARY_FILE_NAME = "proofline-dictionary.txt"  # suggested name for Export
+RULES_FILE_NAME = "proofline-turned-off-rules.txt"
+IGNORES_FILE_NAME = "proofline-ignored-issues.txt"
+RESET_RULES_TEXT = "Reset to defaults"
+RESET_RULES_QUESTION = (
+    "Turn every rule and category back on and turn picky mode off? Your personal dictionary and "
+    "ignored issues are kept."
+)
 THEME_CHOICES = (("Follow Windows", "auto"), ("Light", "light"), ("Dark", "dark"))
 HOTKEY_FIELDS = (
     ("hotkey_toggle", "Pause or resume checking"),
@@ -175,6 +187,14 @@ def _switch(name: str, handler: Callable[[bool], None]) -> ToggleSwitch:
     return switch
 
 
+def _spin_box(value_range: tuple[int, int], suffix: str, handler: Callable[[int], None]) -> QSpinBox:
+    box = QSpinBox()
+    box.setRange(*value_range)
+    box.setSuffix(suffix)
+    box.valueChanged.connect(handler)
+    return box
+
+
 def _link_label(url: str, text: str) -> QLabel:
     """A plain link that opens in the default browser."""
     label = QLabel(f'<a href="{url}">{text}</a>')
@@ -210,8 +230,15 @@ class GeneralPage(Page):
         self._language.setMinimumWidth(COMBO_WIDTH)
         for code, name in LANGUAGES.items():
             self._language.addItem(name, code)
-        self._language.currentIndexChanged.connect(lambda: self._emit(language=self._language.currentData()))
+        self._language.currentIndexChanged.connect(self._on_language_changed)
+        self._variant = QComboBox()
+        self._variant.setMinimumWidth(COMBO_WIDTH)
+        for code, name in ENGLISH_VARIANTS.items():
+            self._variant.addItem(name, code)
+        self._variant.currentIndexChanged.connect(lambda: self._emit(english_variant=self._variant.currentData()))
         self._autostart = _switch("Start when I sign in to Windows", lambda on: self._emit(start_with_windows=on))
+        self._timeout = _spin_box(SERVER_TIMEOUT_RANGE, " seconds", lambda v: self._emit(server_timeout_s=v))
+        self._failures = _spin_box(FAILURES_BEFORE_ALERT_RANGE, "", self._on_failures_changed)
         self._saved_url = ""
 
         self._group("Server")
@@ -223,8 +250,17 @@ class GeneralPage(Page):
         self._layout.addWidget(self.status_label)
         self.insecure_bar = InfoBar("warning", INSECURE_TITLE, INSECURE_MESSAGE)
         self._layout.addWidget(self.insecure_bar)
+        self._card(SettingCard("Wait for the server to answer for",
+                               "A check that gets no answer in this time counts as failed",
+                               self._timeout, keywords="timeout connection slow"))
+        self._card(SettingCard("Show the server as unreachable after",
+                               "Failed checks in a row before the tray icon turns red and a notification appears",
+                               self._failures, keywords="timeout alert notification failures offline"))
         self._group("Language and startup")
         self._card(SettingCard("Language", "Auto-detect works for most text", self._language, keywords="english"))
+        self._card(SettingCard("English spelling when auto-detecting",
+                               "Which spelling counts as correct, such as colour or color",
+                               self._variant, keywords="british american uk us canadian australian variant"))
         self._card(SettingCard("Start when I sign in to Windows", "", self._autostart, keywords="startup boot"))
         self._finish()
 
@@ -232,7 +268,24 @@ class GeneralPage(Page):
         self._saved_url = config.server_url
         self._url.setText(config.server_url)
         _set_combo_data(self._language, config.language, config.language)
+        _set_combo_data(self._variant, config.english_variant, config.english_variant)
+        self._variant.setEnabled(config.language == "auto")
         self._autostart.setChecked(config.start_with_windows)
+        self._timeout.setValue(config.server_timeout_s)
+        self._failures.setValue(config.server_failures_before_alert)
+        self._sync_failures_suffix(config.server_failures_before_alert)
+
+    def _on_language_changed(self) -> None:
+        language = self._language.currentData()
+        self._variant.setEnabled(language == "auto")  # the server uses the variant only with auto
+        self._emit(language=language)
+
+    def _on_failures_changed(self, value: int) -> None:
+        self._sync_failures_suffix(value)
+        self._emit(server_failures_before_alert=value)
+
+    def _sync_failures_suffix(self, value: int) -> None:
+        self._failures.setSuffix(" failed check" if value == 1 else " failed checks")
 
     @property
     def url_text(self) -> str:
@@ -290,10 +343,14 @@ class CheckingPage(Page):
         self._picky = _switch("Picky mode", lambda on: self._emit(picky=on))
         self._hidden = _switch("Flag hidden characters", lambda on: self._emit(flag_hidden_characters=on))
         self._quoted = _switch("Skip quoted email text", lambda on: self._emit(skip_quoted_replies=on))
-        self._words = StringListEditor("", "e.g. Dispatcharr")
+        self._words = StringListEditor("", "e.g. Dispatcharr", file_name=DICTIONARY_FILE_NAME)
         self._words.items_changed.connect(lambda: self._emit(personal_dictionary=self._words.items()))
-        self._rules = StringListEditor("Turned-off rules", "Rule id, e.g. WHITESPACE_RULE")
+        self._rules = StringListEditor("Turned-off rules", "Rule id, e.g. WHITESPACE_RULE",
+                                       file_name=RULES_FILE_NAME)
         self._rules.items_changed.connect(lambda: self._emit(disabled_rules=self._rules.items()))
+        self._ignores = StringListEditor("", "RULE_ID|flagged text", label=ignore_entry_label,
+                                         file_name=IGNORES_FILE_NAME)
+        self._ignores.items_changed.connect(lambda: self._emit(ignored_matches=self._ignores.items()))
         self._categories = CategoryChecklist()
         self._categories.changed.connect(lambda: self._emit(disabled_categories=self._categories.disabled()))
 
@@ -313,6 +370,9 @@ class CheckingPage(Page):
         self._dictionary = self._card(ExpanderCard("Personal dictionary", "Words never flagged as misspelled",
                                                    keywords="spelling words ignore"))
         self._dictionary.body_layout.addWidget(self._words)
+        self._ignores_card = self._card(ExpanderCard("Ignored issues", "Hidden with Ignore in the issues list",
+                                                     keywords="ignore ignored hidden skip"))
+        self._ignores_card.body_layout.addWidget(self._ignores)
         self._rules_card = self._card(ExpanderCard("Turned-off rules and categories",
                                                    "Rules can also be turned off from the issues popup",
                                                    keywords="rules categories disable"))
@@ -321,6 +381,9 @@ class CheckingPage(Page):
         for widget in (self._rules, self.rules_link, QLabel("Turned-off categories"), self._categories,
                        self.categories_link):
             self._rules_card.body_layout.addWidget(widget)
+        self._reset_rules = QPushButton(RESET_RULES_TEXT)
+        self._reset_rules.clicked.connect(self.reset_rules)
+        self._rules_card.body_layout.addWidget(self._reset_rules, alignment=Qt.AlignmentFlag.AlignLeft)
         self._finish()
 
     def _load(self, config: Config) -> None:
@@ -337,11 +400,27 @@ class CheckingPage(Page):
         set_link_text(self.rules_link, f'<a href="{rule_browser_url(config.language)}">{RULES_LINK_TEXT}</a>')
         self._rules.set_items(config.disabled_rules)
         self._categories.set_disabled(config.disabled_categories)
+        self._reset_rules.setEnabled(bool(config.disabled_rules or config.disabled_categories or config.picky))
+        self._ignores.set_items(config.ignored_matches)
+        self._ignores_card.set_summary(_count(len(config.ignored_matches), "issue"))
         self._dictionary.set_summary(_count(len(config.personal_dictionary), "word"))
         self._rules_card.set_summary(
             f"{_count(len(config.disabled_rules), 'rule')} · {_count(len(config.disabled_categories), 'category')}"
         )
 
+
+    def reset_rules(self) -> None:
+        """Turn every rule and category back on and picky mode off, the settings of a new install."""
+        if not self.confirm_reset_rules():
+            return
+        self._emit(disabled_rules=(), rule_labels=(), disabled_categories=(), picky=False)
+
+    def confirm_reset_rules(self) -> bool:
+        answer = QMessageBox.question(
+            self, RESET_RULES_TEXT, RESET_RULES_QUESTION,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _sync_words_suffix(self, value: int) -> None:
         self._min_words.setSuffix(" word" if value == 1 else " words")

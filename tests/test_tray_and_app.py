@@ -200,7 +200,8 @@ def test_tray_has_add_text_field_action(qtbot, app):
 @pytest.mark.parametrize(
     ("handler", "field", "value"),
     [("_add_word", "personal_dictionary", "Thsi"), ("_disable_rule", "disabled_rules", "R1"),
-     ("_disable_app", "disabled_apps", "erp.exe"), ("_disable_window", "disabled_windows", "Budget")],
+     ("_disable_app", "disabled_apps", "erp.exe"), ("_disable_window", "disabled_windows", "Budget"),
+     ("_ignore_issue", "ignored_matches", "THIS_NNS|are")],
 )
 def test_undo_removes_what_the_popup_added(app, handler, field, value):
     getattr(app, handler)(value)

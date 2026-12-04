@@ -1,5 +1,39 @@
-from proofline.dictionary import filter_matches, ignore_key, is_spelling_match
+from proofline.dictionary import (
+    MAX_SAVED_IGNORE_CHARS,
+    filter_matches,
+    ignore_entry,
+    ignore_entry_label,
+    ignore_key,
+    is_spelling_match,
+    saved_ignore_keys,
+)
 from proofline.lt_client import Match
+
+
+def test_ignore_entry_round_trips_to_the_ignore_key():
+    match = make_match("are", rule_id="THIS_NNS")
+    entry = ignore_entry(match)
+    assert entry == "THIS_NNS|are"
+    assert saved_ignore_keys([entry]) == {ignore_key(match)}
+
+
+def test_flagged_text_with_the_separator_is_kept_whole():
+    match = make_match("a|b", rule_id="RULE")
+    assert saved_ignore_keys([ignore_entry(match)]) == {("RULE", "a|b")}
+
+
+def test_long_or_blank_flagged_text_is_not_saved():
+    assert ignore_entry(make_match("x" * (MAX_SAVED_IGNORE_CHARS + 1), rule_id="R")) is None
+    assert ignore_entry(make_match(" ", rule_id="R")) is None
+    assert ignore_entry(make_match("x" * MAX_SAVED_IGNORE_CHARS, rule_id="R")) is not None
+
+
+def test_malformed_saved_entries_are_skipped():
+    assert saved_ignore_keys(["no separator", "|no rule", "RULE|"]) == frozenset()
+
+
+def test_ignore_entry_label_shows_text_then_rule():
+    assert ignore_entry_label("THIS_NNS|are") == "“are” (THIS_NNS)"
 
 
 def make_match(

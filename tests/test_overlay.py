@@ -27,11 +27,13 @@ from proofline.overlay_widgets import (
     IssuesPopup,
     _popup_position,
     fix_all_text,
+    header_text,
+    is_cut_short,
     issue_count_text,
     match_excerpt,
 )
 from proofline.screen_coords import ScreenInfo, to_logical_rect
-from proofline.text_snapshot import ScreenRect
+from proofline.text_snapshot import MAX_TEXT_CHARS, ScreenRect
 
 MATCH = Match(5, 3, "Did you mean 'is'?", "Grammar", ("is", "was"), "RULE", "Grammar", "are")
 # Primary 1920x1080 at 100%, secondary to the right at 150% (2880x1620 physical).
@@ -261,6 +263,18 @@ def test_match_excerpt_none_when_text_changed():
 @pytest.mark.parametrize(("count", "text"), [(0, "No issues"), (1, "1 issue"), (3, "3 issues")])
 def test_issue_count_text(count, text):
     assert issue_count_text(count) == text
+
+
+def test_header_says_only_the_start_was_checked_when_the_text_hit_the_limit():
+    assert header_text(2, "short text") == "2 issues"
+    assert header_text(2, "x" * MAX_TEXT_CHARS) == "2 issues in the first 20,000 characters"
+    assert header_text(0, "x" * (MAX_TEXT_CHARS - 1)) == "No issues"
+
+
+def test_cut_short_counts_utf16_units():
+    emoji = chr(0x1F600)  # two UTF-16 units, one Python character
+    assert is_cut_short(emoji * (MAX_TEXT_CHARS // 2))
+    assert not is_cut_short(emoji * (MAX_TEXT_CHARS // 2 - 1))
 
 
 def open_popup(harness, matches=(MATCH,)):
