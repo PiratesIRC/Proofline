@@ -29,7 +29,6 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QAbstractButton,
-    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -158,25 +157,27 @@ def set_link_text(label: QLabel, html: str) -> None:
     label.setText(link_html(html, found.group(1)) if found else html)
 
 
-def _spin_box_rule(t: Tokens, native_frame: bool) -> str:
-    """The number box rule. Under the windows11 style a style-sheet border makes Qt draw the up/down
-    buttons about one button width right of where they take clicks, so that style keeps its native
-    frame; windowsvista (Windows 10) needs the border and renders the box black without it.
-    QDoubleSpinBox is named too: it is not a QSpinBox subclass."""
-    if native_frame:
-        return f"QSpinBox, QDoubleSpinBox {{ background: {t.input_bg}; color: {t.text}; padding: 4px 8px; }}"
+SPIN_BUTTON_WIDTH = 18  # px; the up and down buttons are stacked at the right edge
+
+
+def _spin_box_rule(t: Tokens) -> str:
+    """The number box rules. The buttons are positioned here, not left to the base style: Qt's
+    windows11 style lays them side by side while a styled box sizes its text field for one stacked
+    column, so the text field covered the up button and took its clicks (0.5.1, measured
+    2026-12-05). QDoubleSpinBox is named too: it is not a QSpinBox subclass."""
     return f"""QSpinBox, QDoubleSpinBox {{
         background: {t.input_bg}; color: {t.text}; border: 1px solid {t.input_border};
         border-radius: 4px; padding: 4px 8px; min-height: 22px;
+    }}
+    QSpinBox::up-button, QDoubleSpinBox::up-button {{
+        subcontrol-origin: padding; subcontrol-position: top right; width: {SPIN_BUTTON_WIDTH}px;
+    }}
+    QSpinBox::down-button, QDoubleSpinBox::down-button {{
+        subcontrol-origin: padding; subcontrol-position: bottom right; width: {SPIN_BUTTON_WIDTH}px;
     }}"""
 
 
-def _app_style_name() -> str:
-    app = QApplication.instance()
-    return app.style().name() if app is not None else ""
-
-
-def stylesheet(tokens: Tokens, accent: str, native_spin_frame: bool = False) -> str:
+def stylesheet(tokens: Tokens, accent: str) -> str:
     t = tokens
     fill = readable_accent(accent, t)
     on_fill = text_on_accent(fill, t)
@@ -206,7 +207,7 @@ def stylesheet(tokens: Tokens, accent: str, native_spin_frame: bool = False) -> 
         background: {t.input_bg}; color: {t.text}; border: 1px solid {t.input_border};
         border-radius: 4px; padding: 4px 8px; min-height: 22px;
     }}
-    {_spin_box_rule(t, native_spin_frame)}
+    {_spin_box_rule(t)}
     QListWidget {{ background: {t.input_bg}; color: {t.text}; border: 1px solid {t.input_border}; border-radius: 4px; }}
     QPushButton {{
         background: {t.card}; color: {t.text}; border: 1px solid {t.input_border};
@@ -234,9 +235,7 @@ def apply_style(widget: QWidget, accent: str, extra: Callable[[Tokens], str] | N
     tokens = current_tokens()
     widget.setObjectName(widget.objectName() or "uiRoot")
     widget.setStyleSheet("")
-    native_spin_frame = _app_style_name() == "windows11"
-    widget.setStyleSheet(stylesheet(tokens, accent, native_spin_frame=native_spin_frame)
-                         + (extra(tokens) if extra else ""))
+    widget.setStyleSheet(stylesheet(tokens, accent) + (extra(tokens) if extra else ""))
     colour = link_colour(accent, tokens)
     for label in widget.findChildren(QLabel):
         if label.openExternalLinks():

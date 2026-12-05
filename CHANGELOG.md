@@ -2,6 +2,14 @@
 
 All notable changes to this project.
 
+## 0.5.2 (2026-12-05)
+
+### Fixed
+- On Windows 11, the up arrow of number boxes in **Settings** now responds across its whole
+  width. In 0.5.1 only its right third worked: the box's text field reached over the left part of
+  the up button and took those clicks. The up and down buttons are now stacked at the right edge
+  of the box on every version of Windows.
+
 ## 0.5.1 (2026-12-05)
 
 ### Fixed

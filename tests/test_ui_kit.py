@@ -174,40 +174,78 @@ def _spin_box_rule(sheet: str) -> str:
     raise AssertionError("no rule names QSpinBox")
 
 
-def test_spin_box_has_no_sheet_border_under_the_windows11_style():
-    """With a style-sheet border on QSpinBox, the windows11 style draws the up/down buttons about one
-    button width right of where they take clicks (the drawn up arrow sat in the down button's click
-    area, measured 2026-12-05). Without the border the native frame is drawn and the two agree."""
-    rule = _spin_box_rule(stylesheet(LIGHT, "#0078d4", native_spin_frame=True))
-    assert "border:" not in rule
-    assert "padding:" in rule and LIGHT.input_bg in rule
-
-
-def test_spin_box_keeps_the_sheet_border_under_other_styles():
-    """windowsvista (Windows 10) draws and hit-tests the buttons in the same place with the border,
-    and renders the box black without it (measured 2026-12-05)."""
-    rule = _spin_box_rule(stylesheet(LIGHT, "#0078d4"))
-    assert f"border: 1px solid {LIGHT.input_border}" in rule
-
-
-@pytest.mark.parametrize("native", [True, False])
-def test_double_spin_box_shares_the_spin_box_rule(native):
+def test_double_spin_box_shares_the_spin_box_rule():
     """QDoubleSpinBox (the AI page's monthly cap) is not a QSpinBox subclass, so a QSpinBox
     selector alone left it with the native colours, unlike every other number box."""
-    rule = _spin_box_rule(stylesheet(LIGHT, "#0078d4", native_spin_frame=native))
+    rule = _spin_box_rule(stylesheet(LIGHT, "#0078d4"))
     assert "QDoubleSpinBox" in [part.strip() for part in rule.split("{")[0].split(",")]
 
 
-@pytest.mark.parametrize(("style_name", "native"), [("windows11", True), ("windowsvista", False), ("fusion", False)])
-def test_apply_style_picks_the_spin_box_rule_from_the_app_style(qapp, monkeypatch, style_name, native):
-    seen = {}
-    real = ui_kit.stylesheet
+def test_spin_buttons_are_positioned_by_the_style_sheet():
+    """Left to the base style, windows11 puts the buttons side by side and the text field covers
+    the up button (see the click-through test below)."""
+    sheet = stylesheet(LIGHT, "#0078d4")
+    for button, corner in (("up-button", "top right"), ("down-button", "bottom right")):
+        rule = next(block for block in sheet.split("}") if f"QSpinBox::{button}" in block)
+        assert f"QDoubleSpinBox::{button}" in rule
+        assert f"subcontrol-position: {corner}" in rule
+        assert f"width: {ui_kit.SPIN_BUTTON_WIDTH}px" in rule
 
-    def spy(tokens, accent, native_spin_frame=False):
-        seen["native"] = native_spin_frame
-        return real(tokens, accent, native_spin_frame=native_spin_frame)
 
-    monkeypatch.setattr(ui_kit, "stylesheet", spy)
-    monkeypatch.setattr(ui_kit, "_app_style_name", lambda: style_name)
-    apply_style(QWidget(), "#0078d4")
-    assert seen["native"] is native
+def _click_through(box, x, y):
+    """Press and release at (x, y) on whatever widget is really under it, as a mouse does.
+
+    The spin box's inner QLineEdit can cover the buttons; a click sent straight to the box would
+    step the value regardless and hide that (it did, 2026-12-05: 0.5.1 shipped with the up button's
+    left two thirds swallowed by the text field under the windows11 style)."""
+    from PyQt6.QtCore import QEvent, QPoint, QPointF
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtWidgets import QApplication
+
+    target = box.childAt(x, y) or box
+    local = QPointF(target.mapFrom(box, QPoint(x, y)) if target is not box else QPoint(x, y))
+    screen = QPointF(box.mapToGlobal(QPoint(x, y)))
+    for kind, held in ((QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton),
+                       (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton)):
+        QApplication.sendEvent(target, QMouseEvent(kind, local, screen, Qt.MouseButton.LeftButton, held,
+                                                   Qt.KeyboardModifier.NoModifier))
+
+
+@pytest.mark.parametrize("box_class", ["QSpinBox", "QDoubleSpinBox"])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_every_pixel_of_each_spin_button_steps_the_value_under_every_style(qapp, monkeypatch, box_class, theme):
+    from PyQt6 import QtWidgets
+    from PyQt6.QtWidgets import QStyle, QStyleFactory, QStyleOptionSpinBox
+
+    monkeypatch.setattr(ui_kit, "current_tokens", lambda: DARK if theme == "dark" else LIGHT)
+    failures = []
+    style_names = QStyleFactory.keys()  # a list of names (windows11, windowsvista, Windows, Fusion)
+    if "windows11" not in style_names:
+        pytest.skip("Qt lists the windows11 style only on Windows 11 builds; it is the case this test is for")
+    for style_name in style_names:
+        root = QWidget()
+        box = getattr(QtWidgets, box_class)()
+        style = QStyleFactory.create(style_name)
+        style.setParent(box)
+        box.setStyle(style)
+        box.setRange(0, 100)
+        box.setValue(50)
+        QVBoxLayout(root).addWidget(box)
+        apply_style(root, "#0078d4")
+        root.show()
+        qapp.processEvents()
+        option = QStyleOptionSpinBox()
+        box.initStyleOption(option)
+        for name, control, step in (("up", QStyle.SubControl.SC_SpinBoxUp, 1),
+                                    ("down", QStyle.SubControl.SC_SpinBoxDown, -1)):
+            rect = box.style().subControlRect(QStyle.ComplexControl.CC_SpinBox, option, control, box)
+            for y in (rect.top(), rect.center().y(), rect.bottom()):
+                for x in range(rect.left(), rect.right() + 1):
+                    box.setValue(50)
+                    _click_through(box, x, y)
+                    qapp.processEvents()
+                    if box.value() != 50 + step:
+                        failures.append(f"{style_name} {name} ({x},{y}) under {type(box.childAt(x, y)).__name__}")
+        root.close()
+        root.deleteLater()
+    assert not failures, f"{len(failures)} button pixels did not step the value, e.g. {failures[:5]}"
