@@ -29,6 +29,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import (
     QAbstractButton,
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -157,7 +158,25 @@ def set_link_text(label: QLabel, html: str) -> None:
     label.setText(link_html(html, found.group(1)) if found else html)
 
 
-def stylesheet(tokens: Tokens, accent: str) -> str:
+def _spin_box_rule(t: Tokens, native_frame: bool) -> str:
+    """The number box rule. Under the windows11 style a style-sheet border makes Qt draw the up/down
+    buttons about one button width right of where they take clicks, so that style keeps its native
+    frame; windowsvista (Windows 10) needs the border and renders the box black without it.
+    QDoubleSpinBox is named too: it is not a QSpinBox subclass."""
+    if native_frame:
+        return f"QSpinBox, QDoubleSpinBox {{ background: {t.input_bg}; color: {t.text}; padding: 4px 8px; }}"
+    return f"""QSpinBox, QDoubleSpinBox {{
+        background: {t.input_bg}; color: {t.text}; border: 1px solid {t.input_border};
+        border-radius: 4px; padding: 4px 8px; min-height: 22px;
+    }}"""
+
+
+def _app_style_name() -> str:
+    app = QApplication.instance()
+    return app.style().name() if app is not None else ""
+
+
+def stylesheet(tokens: Tokens, accent: str, native_spin_frame: bool = False) -> str:
     t = tokens
     fill = readable_accent(accent, t)
     on_fill = text_on_accent(fill, t)
@@ -183,10 +202,11 @@ def stylesheet(tokens: Tokens, accent: str) -> str:
     QListWidget#nav::item {{ height: 36px; padding-left: 10px; border-radius: 4px; color: {t.text}; }}
     QListWidget#nav::item:hover {{ background: {t.hover}; }}
     QListWidget#nav::item:selected {{ background: {t.selected}; color: {t.text}; border-left: 3px solid {fill}; }}
-    QLineEdit, QComboBox, QSpinBox {{
+    QLineEdit, QComboBox {{
         background: {t.input_bg}; color: {t.text}; border: 1px solid {t.input_border};
         border-radius: 4px; padding: 4px 8px; min-height: 22px;
     }}
+    {_spin_box_rule(t, native_spin_frame)}
     QListWidget {{ background: {t.input_bg}; color: {t.text}; border: 1px solid {t.input_border}; border-radius: 4px; }}
     QPushButton {{
         background: {t.card}; color: {t.text}; border: 1px solid {t.input_border};
@@ -214,7 +234,9 @@ def apply_style(widget: QWidget, accent: str, extra: Callable[[Tokens], str] | N
     tokens = current_tokens()
     widget.setObjectName(widget.objectName() or "uiRoot")
     widget.setStyleSheet("")
-    widget.setStyleSheet(stylesheet(tokens, accent) + (extra(tokens) if extra else ""))
+    native_spin_frame = _app_style_name() == "windows11"
+    widget.setStyleSheet(stylesheet(tokens, accent, native_spin_frame=native_spin_frame)
+                         + (extra(tokens) if extra else ""))
     colour = link_colour(accent, tokens)
     for label in widget.findChildren(QLabel):
         if label.openExternalLinks():

@@ -163,3 +163,51 @@ def test_orange_accent_buttons_get_dark_text_in_light_mode():
     sheet = stylesheet(LIGHT, TRAY_COLORS["Orange"])
     rule = next(line for line in sheet.splitlines() if "QPushButton#accentButton {" in line)
     assert "color: #000000" in rule
+
+
+def _spin_box_rule(sheet: str) -> str:
+    """The style sheet block whose selector list names QSpinBox."""
+    for block in sheet.split("}"):
+        selectors = block.split("{")[0]
+        if any(part.strip() == "QSpinBox" for part in selectors.split(",")):
+            return block
+    raise AssertionError("no rule names QSpinBox")
+
+
+def test_spin_box_has_no_sheet_border_under_the_windows11_style():
+    """With a style-sheet border on QSpinBox, the windows11 style draws the up/down buttons about one
+    button width right of where they take clicks (the drawn up arrow sat in the down button's click
+    area, measured 2026-12-05). Without the border the native frame is drawn and the two agree."""
+    rule = _spin_box_rule(stylesheet(LIGHT, "#0078d4", native_spin_frame=True))
+    assert "border:" not in rule
+    assert "padding:" in rule and LIGHT.input_bg in rule
+
+
+def test_spin_box_keeps_the_sheet_border_under_other_styles():
+    """windowsvista (Windows 10) draws and hit-tests the buttons in the same place with the border,
+    and renders the box black without it (measured 2026-12-05)."""
+    rule = _spin_box_rule(stylesheet(LIGHT, "#0078d4"))
+    assert f"border: 1px solid {LIGHT.input_border}" in rule
+
+
+@pytest.mark.parametrize("native", [True, False])
+def test_double_spin_box_shares_the_spin_box_rule(native):
+    """QDoubleSpinBox (the AI page's monthly cap) is not a QSpinBox subclass, so a QSpinBox
+    selector alone left it with the native colours, unlike every other number box."""
+    rule = _spin_box_rule(stylesheet(LIGHT, "#0078d4", native_spin_frame=native))
+    assert "QDoubleSpinBox" in [part.strip() for part in rule.split("{")[0].split(",")]
+
+
+@pytest.mark.parametrize(("style_name", "native"), [("windows11", True), ("windowsvista", False), ("fusion", False)])
+def test_apply_style_picks_the_spin_box_rule_from_the_app_style(qapp, monkeypatch, style_name, native):
+    seen = {}
+    real = ui_kit.stylesheet
+
+    def spy(tokens, accent, native_spin_frame=False):
+        seen["native"] = native_spin_frame
+        return real(tokens, accent, native_spin_frame=native_spin_frame)
+
+    monkeypatch.setattr(ui_kit, "stylesheet", spy)
+    monkeypatch.setattr(ui_kit, "_app_style_name", lambda: style_name)
+    apply_style(QWidget(), "#0078d4")
+    assert seen["native"] is native

@@ -1,0 +1,62 @@
+# Lint, test, build the portable app and start it once, on Windows (the only platform Proofline
+# runs on). Dependencies come from requirements-lock.txt, the versions releases are built with.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install the locked dependencies and the test tools
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-lock.txt
+          .\.venv\Scripts\python.exe -m pip install pytest pytest-qt pytest-cov ruff
+
+      - name: Ruff
+        shell: pwsh
+        run: .\.venv\Scripts\python.exe -m ruff check proofline main.py tests
+
+      - name: Tests
+        shell: pwsh
+        run: .\.venv\Scripts\python.exe -m pytest -q
+
+      - name: Build the portable app
+        shell: pwsh
+        run: powershell -File packaging\build.ps1 -SkipInstaller
+
+      - name: Start the packaged app with a scratch data folder
+        shell: pwsh
+        run: |
+          # A fresh data folder: no settings, so the app starts on defaults and shows the welcome window.
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'proofline-data'
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          $log = Join-Path $env:LOCALAPPDATA 'Proofline\logs\app.log'
+          $app = Start-Process -FilePath 'dist\Proofline\Proofline.exe' -PassThru
+          $started = $false
+          for ($i = 0; $i -lt 60 -and -not $started; $i++) {
+            Start-Sleep -Milliseconds 500
+            if (Test-Path $log) { $started = [bool](Select-String -Path $log -Pattern 'Proofline started' -Quiet) }
+            if ($app.HasExited) { break }
+          }
+          if (Test-Path $log) { Get-Content $log | Select-String -Pattern 'WARNING|ERROR|CRITICAL|started' }
+          if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
+          if (-not $started) { throw 'The packaged app did not log "Proofline started" within 30 seconds.' }
+          if (Select-String -Path $log -Pattern 'CRITICAL' -Quiet) { throw 'The packaged app logged a critical error.' }

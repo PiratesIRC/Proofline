@@ -2,6 +2,17 @@
 
 All notable changes to this project.
 
+## 0.5.1 (2026-12-05)
+
+### Fixed
+- On Windows 11, the up and down arrows of number boxes in **Settings** (such as **Wait for the
+  server to answer for**) now change the value when clicked. Before, each arrow was drawn about
+  one button width to the right of where it took clicks: clicking the up arrow lowered the
+  value, and did nothing when the value was already at its lowest. Number boxes on Windows 11
+  now use the standard Windows 11 frame and arrows. Windows 10 was not affected.
+- The **Monthly spending limit** box in **Settings › AI** now has the same colours, size and
+  padding as the other number boxes. Before, it was drawn in the plain system style.
+
 ## 0.5.0 (2026-12-04)
 
 ### Added
